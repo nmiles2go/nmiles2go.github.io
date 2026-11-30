@@ -1,0 +1,1375 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Vectors</title>
+<style>
+  * { box-sizing: border-box; touch-action: none; }
+  html, body { margin: 0; height: 100%; font-family: Arial, Helvetica, sans-serif; color: #222; background: #fff; overflow: hidden; }
+  #app { display: flex; height: 100%; }
+
+  /* ---------- sidebar (expression list) ---------- */
+  #side { width: 340px; min-width: 280px; display: flex; flex-direction: column; border-right: 1px solid #cfcfcf; background: #fff; z-index: 2; touch-action: auto; }
+  #side header { height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; background: #ededed; border-bottom: 1px solid #cfcfcf; }
+  #side header h1 { font-size: 15px; font-weight: 600; margin: 0 auto 0 0; color: #444; }
+  .hbtn { height: 28px; padding: 0 10px; border: 1px solid #c4c4c4; background: #fff; border-radius: 4px; font-size: 13px; cursor: pointer; color: #333; }
+  .hbtn:hover { background: #f3f3f3; }
+  #list { flex: 1; overflow-y: auto; }
+
+  .row { display: flex; min-height: 62px; border-bottom: 1px solid #e0e0e0; position: relative; background: #fff; }
+  .row.sel { background: #f6f9fd; }
+  .row.sel::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c); }
+  .gut { width: 46px; flex: none; background: #f0f0f0; border-right: 1px solid #e0e0e0; display: flex; flex-direction: column; align-items: center; padding-top: 8px; gap: 5px; }
+  .gut .n { font-size: 11px; color: #777; }
+  .dot { width: 24px; height: 24px; border-radius: 50%; border: 3px solid var(--c); background: var(--c); cursor: pointer; padding: 0; }
+  .dot.off { background: transparent; }
+  .dot.dotted { border-style: dotted; background: transparent; }
+  .dot.dotted:not(.off) { background: radial-gradient(circle, var(--c) 0 3px, transparent 4px); }
+  .main { flex: 1; padding: 8px 6px 8px 10px; min-width: 0; }
+  .eq { display: flex; align-items: center; gap: 6px; }
+  .eq input { font-family: "Times New Roman", Georgia, serif; font-size: 20px; border: 0; border-bottom: 2px solid transparent; background: transparent; outline: none; padding: 2px 3px; color: #111; min-width: 0; touch-action: manipulation; }
+  .eq input:hover { border-bottom-color: #d8d8d8; }
+  .eq input:focus { border-bottom-color: #2d70b3; background: #fff; }
+  .eq input.bad, .tl input.bad { border-bottom-color: #d33; background: #fff3f3; }
+  .eq .name { width: 62px; font-style: italic; font-weight: bold; }
+  .eq .def { flex: 1; }
+  .eq .expr { flex: 1; }
+  .eq .op { font-size: 20px; color: #555; font-family: "Times New Roman", serif; }
+  .meta { font-size: 12px; color: #777; margin-top: 3px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; min-height: 18px; }
+  .meta .err { color: #c33; }
+  .tl { display: none; align-items: center; gap: 4px; }
+  .row.sel .tl { display: inline-flex; }
+  .tl input { width: 120px; font-size: 13px; border: 0; border-bottom: 2px solid #ddd; background: transparent; outline: none; padding: 1px 2px; font-family: inherit; touch-action: manipulation; }
+  .tl input:focus { border-bottom-color: #2d70b3; }
+  .unpin { display: none; border: 0; background: none; color: #2d70b3; cursor: pointer; font-size: 12px; padding: 0; }
+  .unpin.on { display: inline; }
+  .act { display: flex; flex-direction: column; padding: 4px 6px 4px 0; opacity: 0; transition: opacity .1s; }
+  .row:hover .act, .row.sel .act { opacity: 1; }
+  .act button { width: 24px; height: 24px; border: 0; background: transparent; cursor: pointer; font-size: 16px; color: #888; border-radius: 4px; padding: 0; }
+  .act button:hover { background: #e6e6e6; color: #222; }
+
+  .len, .mag { color: #222; font-weight: 600; }
+  .dot.scalar { background: transparent; display: flex; align-items: center; justify-content: center; font-size: 22px; line-height: 1; color: var(--c); cursor: default; }
+  .menuwrap { position: relative; }
+  .menu { position: absolute; right: 0; top: 34px; width: 240px; background: #fff; border: 1px solid #c4c4c4; border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.15); z-index: 20; padding: 4px; }
+  .menu[hidden] { display: none; }
+  .menu button { display: flex; width: 100%; justify-content: space-between; align-items: baseline; gap: 10px; border: 0; background: none; padding: 8px 10px; font-size: 13px; cursor: pointer; border-radius: 4px; color: #222; text-align: left; touch-action: manipulation; }
+  .menu button:hover { background: #f1f5fb; }
+  .menu button span { font-family: "Times New Roman", serif; font-style: italic; color: #555; font-size: 15px; }
+
+  /* ---------- stage ---------- */
+  #stage { flex: 1; position: relative; min-width: 0; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #toolbar { position: absolute; top: 10px; right: 10px; display: flex; gap: 8px; z-index: 5; }
+  .seg { display: flex; border: 1px solid #c4c4c4; border-radius: 4px; overflow: hidden; background: #fff; }
+  .seg button, .tbtn { height: 30px; padding: 0 12px; border: 0; background: #fff; font-size: 13px; cursor: pointer; color: #333; }
+  .tbtn { border: 1px solid #c4c4c4; border-radius: 4px; }
+  .seg button + button { border-left: 1px solid #c4c4c4; }
+  .rng { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 8px; border: 1px solid #c4c4c4; border-radius: 4px; background: #fff; font-size: 13px; color: #333; }
+  .rng input { width: 54px; height: 22px; border: 1px solid #d0d0d0; border-radius: 3px; font-size: 13px; padding: 0 4px; text-align: right; }
+  .rng input:focus { outline: none; border-color: #2d70b3; }
+  .seg button:hover, .tbtn:hover { background: #f3f3f3; }
+  .seg button.on, .tbtn.on { background: #2d70b3; color: #fff; }
+  #hint { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: #8a8a8a; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <header>
+      <h1>Vectors</h1>
+      <button class="hbtn" id="addVec" aria-label="Add new vector">+ Vector</button>
+      <div class="menuwrap">
+        <button class="hbtn" id="addOp" aria-haspopup="menu" aria-expanded="false" aria-label="Add an operation on vectors">+ Operation ▾</button>
+        <div class="menu" id="opMenu" role="menu" hidden>
+          <button role="menuitem" data-kind="sum">Sum / difference <span>a + b − c</span></button>
+          <button role="menuitem" data-kind="dot">Dot product <span>a · b</span></button>
+          <button role="menuitem" data-kind="cross">Cross product <span>a × b</span></button>
+        </div>
+      </div>
+    </header>
+    <div id="list"></div>
+  </aside>
+  <main id="stage">
+    <canvas id="cv" aria-label="Interactive 3D and 2D vector canvas"></canvas>
+    <div id="toolbar">
+      <div class="seg" role="group" aria-label="View plane toggle">
+        <button id="v3d" class="on" title="Free 3D view" aria-label="Switch to free 3D view">3D</button>
+        <button id="vxy" title="XY plane (looking along z)" aria-label="Switch to XY plane view">XY</button>
+        <button id="vyz" title="YZ plane (looking along x)" aria-label="Switch to YZ plane view">YZ</button>
+        <button id="vxz" title="XZ plane (looking along y)" aria-label="Switch to XZ plane view">XZ</button>
+      </div>
+      <label class="rng" title="Length of the axes and grid in each direction (1–100). Leave empty for automatic.">Range ±<input id="rangeIn" type="number" min="1" max="100" step="1" placeholder="auto" aria-label="Axis range"></label>
+      <button class="tbtn on" id="snapBtn" title="Snap to other vectors and to the grid" aria-label="Toggle snapping">Snap</button>
+      <button class="tbtn" id="resetView" aria-label="Reset camera view">Reset view</button>
+    </div>
+    <div id="hint"></div>
+  </main>
+</div>
+
+<script>
+"use strict";
+/* data */
+const PALETTE = ["#c74440", "#2d70b3", "#388c46", "#6042a6", "#fa7e19"];
+const SUM_COLOR = "#1a1a1a";
+const CROSS_COLOR = "#00838f";
+const DOT_COLOR = "#555555";
+const AXIS_COLORS = ["#d93025", "#1e8e3e", "#1a73e8"]; // x: red, y: green, z: blue
+const NAME_RE = /^[A-Za-z][A-Za-z0-9_']*$/;
+
+let items = [];            // {id, kind:'vec'|'sum', ...}
+let nextId = 1, selId = null, hoverId = null, hoverPart = null;
+let snapOn = true, snapMark = null, rangeN = null;   // rangeN: user-set axis range, null = automatic
+
+const view = 
+{
+  az: -60 * Math.PI / 180, el: 28 * Math.PI / 180, dist: 30, scale: 52, target: [0, 0, 0],
+  tAz: -60 * Math.PI / 180, tEl: 28 * Math.PI / 180, tDist: 30,
+  mode: "3d", is2d: false, saved: { az: -60 * Math.PI / 180, el: 28 * Math.PI / 180 },
+};
+
+const fmt = n => 
+{
+  if (!isFinite(n)) return "0";
+  const s = (Math.round(n * 1000) / 1000).toString();
+  return s === "-0" ? "0" : s;
+};
+
+const fmtVec = v => "(" + v.map(fmt).join(", ") + ")";
+const len3 = v => Math.hypot(v[0], v[1], v[2]);
+const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const mul3 = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const isValidVec = v => Array.isArray(v) && v.length === 3 && v.every(isFinite);
+
+const LIM = 100;
+const clampN = x => Math.max(-LIM, Math.min(LIM, x));
+const clampV = v => [clampN(v[0]), clampN(v[1]), clampN(v[2])];
+
+const vecs = () => items.filter(i => i.kind === "vec");
+const namedItem = n => items.find(i => (i.kind === "vec" || isArrow(i)) && i.name === n);
+const byName = namedItem;
+const evalStack = [];                                
+// ids being evaluated, to catch circular definitions
+// the vector behind a name: a plain vector, or the (live) result of a named sum / cross product
+
+function resolve(n) 
+{
+  const it = namedItem(n);
+  
+  if (!it) return { err: "unknown vector “" + n + "”" };
+  if (it.kind === "vec") return { id: it.id, name: it.name, vec: it.vec, tail: it.tail, color: it.color };
+  if (evalStack.includes(it.id)) return { err: "“" + n + "” is defined in terms of itself" };
+  
+  const r = evalItem(it);
+  
+  if (r.err) return { err: n + ": " + r.err };
+  
+  return { id: it.id, name: it.name, vec: r.vec, tail: r.start, color: it.color };
+}
+
+const byId = id => items.find(i => i.id === id);
+const tipOf = v => add3(v.tail, v.vec);
+
+function ends(it) 
+{
+  if (it.kind === "vec") return { tail: it.tail, vec: it.vec };
+  if (!isArrow(it)) return null;                       // a dot product is a number, nothing to move
+  
+  const r = evalItem(it);
+  
+  return r.err ? null : { tail: r.start, vec: r.vec };
+}
+function setTail(it, p) 
+{
+  if (!isValidVec(p)) return;
+  
+  p = clampV(p);
+  
+  if (it.kind === "vec") it.tail = p;
+  else it.anchor = p;
+}
+
+function nextName() 
+{
+  const used = new Set(items.filter(i => i.name).map(i => i.name));
+  
+  for (const c of "abcdefghijklmnopqrstuvwxyz") if (!used.has(c)) return c;
+  
+  let i = 1; while (used.has("v" + i)) i++; return "v" + i;
+}
+
+function copyName(n) 
+{ 
+  let m = n + "'"; 
+  while (byName(m)) m += "'"; 
+  return m; 
+}
+
+function nextColor() 
+{ 
+  return PALETTE[vecs().length % PALETTE.length]; 
+}
+
+/*parsing*/
+function parseNum(s) 
+{
+  const m = /^(-?\d*\.?\d+)\/(-?\d*\.?\d+)$/.exec(s);
+  
+  if (m) 
+  {
+    const den = +m[2];
+    return den === 0 ? NaN : +m[1] / den;
+  }
+
+  return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s) ? Number(s) : NaN;
+}
+
+function parseVec(s) 
+{
+  const parts = s.replace(/[()<>\[\]]/g, " ").split(/[\s,;]+/).filter(Boolean);
+  
+  if (parts.length < 2 || parts.length > 3) return null;
+  
+  const v = parts.map(parseNum);
+  
+  if (v.some(x => !isFinite(x))) return null;
+  
+  while (v.length < 3) v.push(0);
+  
+  return clampV(v);
+}
+
+const TERM_RE = /^([+-])?(?:(\d*\.?\d+)\*?)?([A-Za-z][A-Za-z0-9_']*)(?:\/(\d*\.?\d+))?$/;
+
+// one operand such as "a", "-2b", "0.5*c" or "a/2"  ->  { v, coef }  or  { err }
+function parseTerm(p) 
+{
+  const m = TERM_RE.exec(p);
+  
+  if (!m) return { err: "can't read “" + p + "”" };
+  
+  const v = resolve(m[3]);
+  
+  if (v.err) return v;
+  
+  const num = m[2] === undefined || m[2] === "" ? 1 : parseFloat(m[2]);
+  const den = m[4] === undefined || m[4] === "" ? 1 : parseFloat(m[4]);
+  
+  if (!isFinite(num) || !isFinite(den)) return { err: "bad number" };
+  if (den === 0) return { err: "division by zero" };
+  
+  return { v, coef: (m[1] === "-" ? -1 : 1) * Math.min(num / den, LIM) };
+}
+
+const termLabel = t => (t.coef === 1 ? "" : t.coef === -1 ? "−" : fmt(t.coef)) + t.v.name;
+
+// "a + b - 2c"  (also "−"): sum / difference, drawn as a tip-to-tail chain plus the result
+function evalSum(expr, anchor) 
+{
+  const s = expr.replace(/[−–]/g, "-").replace(/\s+/g, "");
+  
+  if (!s) return { err: "type e.g. a + b" };
+  
+  const parts = s.match(/[+-]?[^+-]+/g);
+  
+  if (!parts || parts.join("") !== s) return { err: "syntax error" };
+  
+  const terms = [];
+  
+  for (const p of parts) 
+  {
+    const t = parseTerm(p);
+    if (t.err) return t;
+    terms.push(t);
+  }
+  
+  let p = anchor || terms[0].v.tail;
+  
+  const start = p;
+  
+  for (const t of terms) 
+  {
+    t.from = p;
+    p = add3(p, mul3(t.v.vec, t.coef));
+    t.to = p;
+  }
+  
+  const label = s.replace(/([+-])/g, " $1 ").replace(/-/g, "−").trim().replace(/^− /, "−");
+  
+  return { terms, start, end: p, vec: sub3(p, start), label };
+}
+
+// "a · b"  (also "a . b" or "a dot b"): a number, plus the angle between the two vectors
+function evalDot(expr) 
+{
+  const safe = expr.replace(/(\d*)\.(\d+)/g, "$1\u0001$2");              // keep decimal points
+  const parts = safe.split(/·|•|\bdot\b|\./).map(x => x.replace(/\u0001/g, ".").replace(/\s+/g, ""));
+  
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return { err: "type two vectors, e.g. a · b" };
+  
+  const A = parseTerm(parts[0]); if (A.err) return A;
+  const B = parseTerm(parts[1]); if (B.err) return B;
+  const a = mul3(A.v.vec, A.coef), b = mul3(B.v.vec, B.coef);
+  const value = dot3(a, b), la = len3(a), lb = len3(b);
+  const angle = la > 1e-9 && lb > 1e-9 ? Math.acos(Math.max(-1, Math.min(1, value / (la * lb)))) * 180 / Math.PI : null;
+  
+  return { ops: [A, B], value, angle, label: termLabel(A) + " · " + termLabel(B) };
+}
+
+// "a × b"  (also "a x b", "a ^ b", "a cross b"): a vector perpendicular to both, |a×b| = parallelogram area
+function evalCross(expr, anchor) 
+{
+  const parts = expr.split(/×|\^|\bcross\b|\s[xX]\s/).map(x => x.replace(/\s+/g, ""));
+  
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return { err: "type two vectors, e.g. a × b" };
+  
+  const A = parseTerm(parts[0]); if (A.err) return A;
+  const B = parseTerm(parts[1]); if (B.err) return B;
+  const vec = cross3(mul3(A.v.vec, A.coef), mul3(B.v.vec, B.coef));
+  const start = anchor || A.v.tail;
+  
+  return { ops: [A, B], start, end: add3(start, vec), vec, label: termLabel(A) + " × " + termLabel(B) };
+}
+
+const isArrow = it => it.kind === "sum" || it.kind === "cross";     // rows that draw a movable vector
+
+function evalItem(it) 
+{
+  evalStack.push(it.id);
+  
+  try 
+  { 
+    return it.kind === "cross" ? evalCross(it.expr, it.anchor) : evalSum(it.expr, it.anchor); 
+  }
+  
+  finally 
+  { 
+    evalStack.pop(); 
+  }
+}
+
+/*items*/
+function addVector(opts = {}) 
+{
+  const it = 
+  {
+    id: nextId++, kind: "vec", name: opts.name || nextName(),
+    tail: opts.tail || [0, 0, 0],
+    vec: opts.vec || (() => { const k = vecs().length; return [[3, 1, 0], [1, 2, 0], [-2, 1, 0], [0, -2, 1], [2, -1, -1], [-1, -1, 0]][k % 6]; })(),
+    color: opts.color || nextColor(), visible: true,
+  };
+
+  items.splice(opts.index === undefined ? items.length : opts.index, 0, it);
+  
+  return it;
+}
+
+function addExpr(kind, expr) 
+{
+  const names = vecs().map(v => v.name);
+  const sep = kind === "dot" ? " · " : kind === "cross" ? " × " : " + ";
+  const it = 
+  {
+    id: nextId++, kind, name: kind === "dot" ? "" : nextName(), expr: expr !== undefined ? expr : names.slice(0, 2).join(sep), visible: true, anchor: null,
+    color: kind === "cross" ? CROSS_COLOR : kind === "dot" ? DOT_COLOR : SUM_COLOR,
+  };
+  
+  items.push(it);
+  
+  return it;
+}
+
+const addSum = expr => addExpr("sum", expr);
+
+function duplicate(it, offset) 
+{
+  if (!it) return null;
+  if (it.kind !== "vec") 
+  {
+    const E = ends(it);
+    const c = 
+    {
+      id: nextId++, kind: it.kind, name: it.kind === "dot" ? "" : nextName(), expr: it.expr, color: it.color, visible: true,
+      anchor: E ? clampV(add3(E.tail, offset || [1, 1, 0])) : null
+    };
+
+    items.splice(items.indexOf(it) + 1, 0, c);
+    select(c.id); 
+    rebuildList();
+    
+    return c;
+  }
+
+  const c = addVector(
+    {
+    name: copyName(it.name), tail: clampV(add3(it.tail, offset || [1, 1, 0])), vec: it.vec.slice(),
+    color: nextColor(), index: items.indexOf(it) + 1,
+  });
+  
+  select(c.id); rebuildList();
+  
+  return c;
+}
+
+function removeItem(id) 
+{
+  items = items.filter(i => i.id !== id);
+  
+  if (selId === id) selId = null;
+  
+  rebuildList();
+}
+
+function select(id) { selId = id; }
+
+/*camera */
+const cvs = document.getElementById("cv"), ctx = cvs.getContext("2d");
+let W = 800, H = 600, DPR = 1;
+
+const C = 
+{ 
+  r: [1, 0, 0], u: [0, 0, 1], f: [0, 1, 0] 
+};
+
+function minScale() 
+{ 
+  return Math.max(0.5 * Math.min(W, H) / (LIM * Math.sqrt(3)), 0.5); 
+}
+
+function updateCamera() 
+{
+  view.scale = Math.max(minScale(), Math.min(400, view.scale));
+  view.tDist = view.is2d ? 4000 : Math.max(30, Math.min(700, 1560 / view.scale));
+  let da = view.tAz - view.az; da = Math.atan2(Math.sin(da), Math.cos(da));
+  view.az += da * 0.18; view.el += (view.tEl - view.el) * 0.18;
+  view.dist = Math.exp(Math.log(view.dist) + (Math.log(view.tDist) - Math.log(view.dist)) * 0.18);
+  
+  if (Math.abs(da) < 1e-4) view.az = view.tAz;
+  if (Math.abs(view.tEl - view.el) < 1e-4) view.el = view.tEl;
+  
+  const a = view.az, e = view.el;
+  const d = [Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)];
+  C.f = mul3(d, -1);
+  C.r = [-Math.sin(a), Math.cos(a), 0];
+  C.u = cross3(C.r, C.f);
+}
+
+const NEAR = 0.5;
+
+function depth(p) 
+{ 
+  return view.dist + dot3(sub3(p, view.target), C.f); 
+}
+
+function proj(p) 
+{
+  if (!isValidVec(p)) return null;
+  
+  const q = sub3(p, view.target), den = view.dist + dot3(q, C.f);
+  
+  if (den < NEAR || !isFinite(den)) return null;
+  
+  const k = view.scale * view.dist / den;
+  
+  return [W / 2 + dot3(q, C.r) * k, H / 2 - dot3(q, C.u) * k];
+}
+
+function planeHit(sx, sy, k, val) 
+{
+  const px = sx - W / 2, py = H / 2 - sy, k0 = 1 / (view.scale * view.dist), t = view.target;
+  const A = (C.r[k] * px + C.u[k] * py) * k0 * view.dist;
+  const den = A / view.dist + C.f[k];
+  
+  if (Math.abs(den) < 1e-7) return null;
+  
+  const zr = (val - t[k] - A) / den;
+  const dd = view.dist + zr;
+  
+  if (dd < NEAR) return null;
+  
+  const lx = px * k0 * dd, ly = py * k0 * dd;
+  const P = [0, 1, 2].map(i => t[i] + C.r[i] * lx + C.u[i] * ly + C.f[i] * zr);
+  P[k] = val;
+  
+  return P;
+}
+
+function dragAxis() 
+{
+  if (view.mode === "xy") return 2;
+  if (view.mode === "yz") return 0;
+  if (view.mode === "xz") return 1;
+  if (Math.abs(C.f[2]) >= 0.35) return 2;
+  
+  return Math.abs(C.f[0]) > Math.abs(C.f[1]) ? 0 : 1;
+}
+
+function segScreen(a, b) 
+{
+  if (!isValidVec(a) || !isValidVec(b)) return null;
+  
+  const da = depth(a), db = depth(b);
+  
+  if (da < NEAR && db < NEAR) return null;
+  
+  let A = a, B = b, clipped = false;
+  if (da < NEAR) A = lerp3(a, b, (NEAR - da) / (db - da));
+  else if (db < NEAR) { B = lerp3(b, a, (NEAR - db) / (da - db)); clipped = true; }
+  
+  const P = proj(A), Q = proj(B);
+  
+  if (!P || !Q) return null;
+  
+  return { p: P, q: Q, clipped };
+}
+
+/*drawing */
+function niceStep() 
+{
+  const raw = 40 / view.scale;
+  
+  for (const s of [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500]) if (s >= raw) return s;
+  
+  return 1000;
+}
+
+function clipLine(x0, y0, x1, y1, xmin, ymin, xmax, ymax) 
+{
+  let t0 = 0, t1 = 1; const dx = x1 - x0, dy = y1 - y0;
+  const p = [-dx, dx, -dy, dy], q = [x0 - xmin, xmax - x0, y0 - ymin, ymax - y0];
+  
+  for (let i = 0; i < 4; i++)
+   {
+    if (p[i] === 0) 
+    { 
+      if (q[i] < 0) return null; 
+    }
+    else 
+    { 
+      const r = q[i] / p[i]; 
+      if (p[i] < 0) 
+      { if (r > t1) return null; 
+        if (r > t0) t0 = r; 
+      } 
+      else 
+      { if (r < t0) return null; 
+        if (r < t1) t1 = r; 
+      } 
+    }
+  }
+
+  return [x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy];
+}
+
+function line3(a, b, w, col, alpha) 
+{
+  const s = segScreen(a, b); 
+  if (!s) return;
+
+  ctx.globalAlpha = alpha === undefined ? 1 : alpha;
+  ctx.strokeStyle = col; ctx.lineWidth = w; ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(s.p[0], s.p[1]); ctx.lineTo(s.q[0], s.q[1]); ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function text(s, x, y, font, col, align) 
+{
+  ctx.font = font; ctx.fillStyle = col; ctx.textAlign = align || "center"; ctx.textBaseline = "middle";
+  ctx.fillText(s, x, y);
+}
+
+// Draw a crisp pill-backed axis label clamped inside the screen edge
+function drawAxisBadge(p3, str, dx, dy, col) 
+{
+  const q = proj(p3);
+ 
+  if (!q) return;
+  
+  const pad = 22;
+  const x = Math.max(pad, Math.min(W - pad, q[0] + dx));
+  const y = Math.max(pad, Math.min(H - pad, q[1] + dy));
+
+  ctx.save();
+  ctx.font = "italic 700 16px 'Times New Roman', serif";
+  const w = ctx.measureText(str).width + 10;
+  const h = 20;
+  ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+  
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - h / 2, w, h, 4);
+  ctx.fill();
+  
+  ctx.fillStyle = col;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  
+  ctx.fillText(str, x, y);
+  ctx.restore();
+}
+
+const PLANES = 
+{ 
+  xy: [0, 1], yz: [1, 2], xz: [0, 2] 
+};
+
+const AXN = ["x", "y", "z"];
+
+function drawGrid() 
+{
+  const R = rangeN || Math.max(10, Math.min(100, Math.ceil(450 / view.scale / 10) * 10));
+  const gs = niceStep(), minor = "#e4e4e4", tick = "#8a8a8a";
+  const arrived = Math.abs(view.tAz - view.az) < 0.05 && Math.abs(view.tEl - view.el) < 0.05;
+  const pl = view.mode !== "3d" && arrived ? PLANES[view.mode] : null;
+  const lf = "11px Arial, sans-serif";
+  const lab = (p, str, dx, dy, al) => { const q = proj(p); if (q) text(str, q[0] + dx, q[1] + dy, lf, tick, al); };
+  const P = (a, va, b, vb) => { const p = [0, 0, 0]; p[a] = va; p[b] = vb; return p; };
+
+  if (pl) 
+  {      // axis-aligned plane view: grid covers the whole viewport
+    const [ha, va] = pl, hw = W / 2 / view.scale + 1, hh = H / 2 / view.scale + 1;
+    let x0 = view.target[ha] - hw, x1 = view.target[ha] + hw, y0 = view.target[va] - hh, y1 = view.target[va] + hh;
+    
+    if (rangeN) 
+    { 
+      x0 = Math.max(x0, -rangeN); 
+      x1 = Math.min(x1, rangeN); 
+      y0 = Math.max(y0, -rangeN); 
+      y1 = Math.min(y1, rangeN); 
+      if (x0 >= x1 || y0 >= y1) return; 
+    }
+    
+    const gx0 = Math.ceil(x0 / gs), gx1 = Math.floor(x1 / gs), gy0 = Math.ceil(y0 / gs), gy1 = Math.floor(y1 / gs);
+    
+    if (gx1 - gx0 > 400 || gy1 - gy0 > 400) return;
+    
+    for (let i = gx0; i <= gx1; i++) if (i) line3(P(ha, i * gs, va, y0), P(ha, i * gs, va, y1), 1, minor);
+    for (let j = gy0; j <= gy1; j++) if (j) line3(P(ha, x0, va, j * gs), P(ha, x1, va, j * gs), 1, minor);
+
+    // Colored axes for the active 2D plane
+    line3(P(ha, x0, va, 0), P(ha, x1, va, 0), 1.8, AXIS_COLORS[ha]);
+    line3(P(ha, 0, va, y0), P(ha, 0, va, y1), 1.8, AXIS_COLORS[va]);
+
+    for (let i = gx0; i <= gx1; i++) if (i) lab(P(ha, i * gs, va, 0), fmt(i * gs), 0, 13);
+    for (let j = gy0; j <= gy1; j++) if (j) lab(P(ha, 0, va, j * gs), fmt(j * gs), -9, 0, "right");
+
+    // Positive and negative axis labels
+    drawAxisBadge(P(ha, x1 - 14 / view.scale, va, 0), "+" + AXN[ha], 0, -16, AXIS_COLORS[ha]);
+    drawAxisBadge(P(ha, x0 + 14 / view.scale, va, 0), "−" + AXN[ha], 0, -16, AXIS_COLORS[ha]);
+    drawAxisBadge(P(ha, 0, va, y1 - 14 / view.scale), "+" + AXN[va], 18, 0, AXIS_COLORS[va]);
+    drawAxisBadge(P(ha, 0, va, y0 + 14 / view.scale), "−" + AXN[va], 18, 0, AXIS_COLORS[va]);
+    return;
+  }
+
+  // free 3D: floor grid on z = 0, three colored axes (x: red, y: green, z: blue)
+  const gi = Math.floor(R / gs);
+
+  for (let i = -gi; i <= gi; i++) if (i) 
+  {
+    line3([i * gs, -R, 0], [i * gs, R, 0], 1, minor);
+    line3([-R, i * gs, 0], [R, i * gs, 0], 1, minor);
+  }
+
+  line3([-R, 0, 0], [R, 0, 0], 1.8, AXIS_COLORS[0]); // x - Red
+  line3([0, -R, 0], [0, R, 0], 1.8, AXIS_COLORS[1]); // y - Green
+  line3([0, 0, -R], [0, 0, R], 1.8, AXIS_COLORS[2]); // z - Blue
+
+  const km = Math.min(25, gi);
+  
+  for (let k = -km; k <= km; k++) if (k && k % 2 === 0) 
+  {
+    lab([k * gs, 0, 0], fmt(k * gs), 0, 13);
+    lab([0, k * gs, 0], fmt(k * gs), -9, 0, "right");
+    lab([0, 0, k * gs], fmt(k * gs), -9, 0, "right");
+  }
+
+  // Place 3D labels near the visible edges of the axes so they remain readable even when zoomed in
+  const visReach = Math.min(R, Math.max(4, (Math.min(W, H) * 0.44) / view.scale));
+  drawAxisBadge([visReach, 0, 0], "+x", 0, 0, AXIS_COLORS[0]);
+  drawAxisBadge([-visReach, 0, 0], "−x", 0, 0, AXIS_COLORS[0]);
+  drawAxisBadge([0, visReach, 0], "+y", 0, 0, AXIS_COLORS[1]);
+  drawAxisBadge([0, -visReach, 0], "−y", 0, 0, AXIS_COLORS[1]);
+  drawAxisBadge([0, 0, visReach], "+z", 0, 0, AXIS_COLORS[2]);
+  drawAxisBadge([0, 0, -visReach], "−z", 0, 0, AXIS_COLORS[2]);
+}
+
+function drawArrow(a, b, o) 
+{
+  const s = segScreen(a, b); if (!s) return null;
+  const [x0, y0] = s.p, [x1, y1] = s.q;
+  
+  let dx = x1 - x0, dy = y1 - y0; 
+  const L = Math.hypot(dx, dy);
+
+  if (L < 1) return s;
+  
+  dx /= L; dy /= L;
+  const w = o.width, hl = Math.min(10 + 2.2 * w, L * 0.6), hw = hl * 0.42;
+  const bx = s.clipped ? x1 : x1 - dx * hl, by = s.clipped ? y1 : y1 - dy * hl;
+  const head = () => { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(bx - dy * hw, by + dx * hw); ctx.lineTo(bx + dy * hw, by - dx * hw); ctx.closePath(); };
+  const cl = clipLine(x0, y0, bx, by, -50, -50, W + 50, H + 50);
+  const strokeSeg = () => { if (!cl) return; ctx.beginPath(); ctx.moveTo(cl[0], cl[1]); ctx.lineTo(cl[2], cl[3]); ctx.stroke(); };
+  const headOk = !s.clipped && x1 > -W && x1 < 2 * W && y1 > -H && y1 < 2 * H;
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  
+  if (o.halo) 
+  {
+    ctx.globalAlpha = 0.22; ctx.strokeStyle = ctx.fillStyle = o.color; ctx.setLineDash([]);
+    ctx.lineWidth = w + 10; strokeSeg();
+    if (headOk) { head(); ctx.lineWidth = 10; ctx.stroke(); ctx.fill(); }
+  }
+  
+  ctx.globalAlpha = o.alpha === undefined ? 1 : o.alpha;
+  ctx.strokeStyle = ctx.fillStyle = o.color; ctx.lineWidth = w;
+  ctx.setLineDash(o.dotted ? [0.01, w * 2.6 + 3] : []);
+  strokeSeg();
+  ctx.setLineDash([]);
+  
+  if (headOk) 
+  { 
+    head(); 
+    ctx.fill(); 
+  }
+
+  ctx.globalAlpha = 1;
+  return s;
+}
+
+function label(s, a, b, str, col, bold, mag) 
+{
+  if (!s) return;
+  
+  const mx = (s.p[0] + s.q[0]) / 2, my = (s.p[1] + s.q[1]) / 2;
+  let nx = -(s.q[1] - s.p[1]), ny = s.q[0] - s.p[0]; const L = Math.hypot(nx, ny) || 1;
+  nx /= L; ny /= L; if (ny > 0) { nx = -nx; ny = -ny; }
+  
+  if (!(mx > -50 && mx < W + 50 && my > -50 && my < H + 50)) return;
+
+  const x = mx + nx * 16, y = my + ny * 16;
+  const nameFont = `italic ${bold ? 700 : 600} 18px 'Times New Roman', serif`;
+  text(str, x, y, nameFont, col);
+}
+
+function draw() 
+{
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  drawGrid();
+
+  for (const it of items) 
+  {
+    if (!isArrow(it) || !it.visible) continue;
+    
+    const r = evalItem(it); if (r.err) continue;
+    const sel = it.id === selId;
+    
+    if (r.terms) r.terms.forEach((t, i) => 
+    {
+      if (i === 0 && t.coef === 1 && !it.anchor) return;
+      drawArrow(t.from, t.to, { color: t.v.color, width: 2, dotted: true, alpha: 0.55 });
+    });
+    
+    const s = drawArrow(r.start, r.end, { color: it.color, width: sel ? 4.5 : 3.5, dotted: true, halo: sel });
+    label(s, r.start, r.end, it.name || r.label, it.color, sel);
+  }
+
+  // a selected dot product highlights the two vectors it uses
+  const hl = new Set([selId]);
+  const selItem = byId(selId);
+  if (selItem && selItem.kind === "dot") { const r = evalDot(selItem.expr); if (!r.err) r.ops.forEach(o => hl.add(o.v.id)); }
+
+  const order = vecs().filter(v => v.visible);
+  order.sort((a, b) => hl.has(a.id) - hl.has(b.id));
+  
+  for (const v of order) 
+  {
+    const sel = hl.has(v.id), hov = v.id === hoverId;
+    const s = drawArrow(v.tail, tipOf(v), { color: v.color, width: sel ? 4.5 : hov ? 4 : 3.2, halo: sel });
+    label(s, v.tail, tipOf(v), v.name, v.color, sel, len3(v.vec));
+  }
+
+  if (snapMark) 
+  {
+    const q = proj(snapMark);
+    if (q) 
+    {
+      ctx.strokeStyle = "#333"; ctx.lineWidth = 1.5; ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(q[0], q[1] - 8); ctx.lineTo(q[0] + 8, q[1]);
+      ctx.lineTo(q[0], q[1] + 8); ctx.lineTo(q[0] - 8, q[1]);
+      ctx.closePath(); ctx.stroke();
+    }
+  }
+}
+
+/* multi-touch & pointer handling */
+const activePointers = new Map();
+let drag = null;
+
+function segDist(px, py, a, b) 
+{
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+  const t = l2 > 1e-9 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / l2)) : 0;
+  return Math.hypot(a[0] + dx * t - px, a[1] + dy * t - py);
+}
+
+function hitTest(x, y) 
+{
+  const vs = vecs().filter(v => v.visible);
+  for (let i = vs.length - 1; i >= 0; i--) 
+  {
+    const q = proj(tipOf(vs[i]));
+    if (q && Math.hypot(q[0] - x, q[1] - y) <= 18) return { id: vs[i].id, part: "tip" };
+  }
+
+  for (let i = vs.length - 1; i >= 0; i--) 
+  {
+    const s = segScreen(vs[i].tail, tipOf(vs[i]));
+    if (s && segDist(x, y, s.p, s.q) <= 12) return { id: vs[i].id, part: "body" };
+  }
+
+  for (const it of items) 
+  {
+    if (!isArrow(it) || !it.visible) continue;
+    
+    const r = evalItem(it); if (r.err) continue;
+    const s = segScreen(r.start, r.end);
+    
+    if (s && segDist(x, y, s.p, s.q) <= 12) return { id: it.id, part: "sum" };
+  }
+
+  return null;
+}
+
+function snapStep()
+{ 
+  return niceStep();
+}
+
+function snapTargets(excl) 
+{
+  const pts = [[0, 0, 0]];
+  
+  for (const it of items) 
+  {
+    if (!it.visible || it.id === excl) continue;
+    const E = ends(it); 
+    if (E) pts.push(E.tail, add3(E.tail, E.vec));
+  }
+
+  return pts;
+}
+
+function nearestSnap(p, pts) 
+{
+  const s = proj(p); if (!s) return null;
+  let best = null, bd = 15;
+  for (const q of pts) 
+  {
+    const t = proj(q); 
+    if (!t) continue;
+    
+    const d = Math.hypot(t[0] - s[0], t[1] - s[1]);
+    
+    if (d < bd) 
+    { 
+      bd = d; best = q; 
+    }
+  }
+  
+  return best ? { pt: best, d: bd } : null;
+}
+
+const roundTo = (x, s) => Math.round(x / s) * s;
+
+function pointerPos(e) 
+{
+  const r = cvs.getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top];
+}
+
+cvs.addEventListener("contextmenu", e => e.preventDefault());
+
+cvs.addEventListener("pointerdown", e => 
+{
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  cvs.setPointerCapture(e.pointerId);
+  const [x, y] = pointerPos(e);
+  activePointers.set(e.pointerId, { x, y });
+
+  if (activePointers.size === 2) 
+  {
+    drag = { type: "multitouch" };
+    const pts = Array.from(activePointers.values());
+    drag.initDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    drag.initScale = view.scale;
+    drag.initMid = [(pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2];
+    drag.lastMid = [...drag.initMid];
+    return;
+  }
+
+  if (activePointers.size > 2) return;
+
+  drag = { lx: x, ly: y, moved: false };
+  
+  if (e.button === 1 || e.button === 2) 
+  { 
+    drag.type = "pan";
+    return;
+  }
+
+  const h = hitTest(x, y);
+  
+  if (!h) 
+  { 
+    select(null); 
+    drag.type = view.is2d ? "pan" : "orbit"; 
+    syncRows(); 
+    return; 
+  }
+
+  select(h.id);
+  
+  let v = byId(h.id);
+  
+  if (e.altKey) 
+  { 
+    v = duplicate(v, [0, 0, 0]); 
+    h.part = "body"; 
+  }
+
+  drag.type = h.part === "tip" && v.kind === "vec" ? "tip" : "move";
+  drag.id = v.id;
+  const E0 = ends(v); if (!E0) { drag = null; syncRows(); return; }
+  const cur = drag.type === "tip" ? add3(E0.tail, E0.vec) : E0.tail;
+  drag.axis = dragAxis(); drag.zmode = false;
+  drag.planeV = cur[drag.axis];
+  const q = planeHit(x, y, drag.axis, drag.planeV) || cur;
+  drag.off = cur.map((c, i) => c - q[i]);
+  syncRows();
+});
+
+function reanchor(d, v, x, y, shift) 
+{
+  const E = ends(v);
+  const cur = d.type === "tip" ? add3(E.tail, E.vec) : E.tail;
+  d.zmode = shift;
+  
+  if (shift) 
+  {
+    const unit = [0, 0, 0]; unit[d.axis] = 1;
+    const a = proj(cur), b = proj(add3(cur, unit));
+    let ppu = a && b ? (a[1] - b[1]) : 40;
+    d.ppu = (ppu < 0 ? -1 : 1) * Math.max(10, Math.abs(ppu));
+    d.anchorY = y; d.anchorV = cur[d.axis];
+  } 
+  else 
+  {
+    d.planeV = cur[d.axis];
+    const q = planeHit(x, y, d.axis, d.planeV) || cur;
+    d.off = cur.map((c, i) => c - q[i]);
+  }
+}
+
+cvs.addEventListener("pointermove", e => 
+{
+  if (!activePointers.has(e.pointerId)) 
+  {
+    const [x, y] = pointerPos(e);
+    const h = hitTest(x, y);
+    hoverId = h ? h.id : null; hoverPart = h ? h.part : null;
+    cvs.style.cursor = !h ? (view.is2d ? "grab" : "default") : h.part === "tip" ? "crosshair" : h.part === "body" ? "move" : "pointer";
+    return;
+  }
+
+  const [x, y] = pointerPos(e);
+  activePointers.set(e.pointerId, { x, y });
+
+  if (drag && drag.type === "multitouch" && activePointers.size >= 2) 
+  {
+    const pts = Array.from(activePointers.values());
+    const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    const mid = [(pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2];
+
+    if (drag.initDist > 0) 
+    {
+      view.scale = Math.max(minScale(), Math.min(400, drag.initScale * (dist / drag.initDist)));
+    }
+    
+    const mdx = mid[0] - drag.lastMid[0], mdy = mid[1] - drag.lastMid[1];
+    drag.lastMid = mid;
+    const k = 1 / view.scale;
+    view.target = clampV(add3(view.target, add3(mul3(C.r, -mdx * k), mul3(C.u, mdy * k))));
+    return;
+  }
+
+  if (!drag || activePointers.size > 1) return;
+
+  const dx = x - drag.lx, dy = y - drag.ly;
+  drag.lx = x; drag.ly = y;
+  
+  if (dx || dy) drag.moved = true;
+  
+  snapMark = null;
+
+  if (drag.type === "orbit") 
+  {
+    view.tAz -= dx * 0.007; 
+    view.az = view.tAz;
+    view.tEl = Math.max(-1.55, Math.min(1.55, view.tEl + dy * 0.007)); 
+    view.el = view.tEl;
+    return;
+  }
+
+  if (drag.type === "pan") 
+  {
+    const k = 1 / view.scale;
+    view.target = clampV(add3(view.target, add3(mul3(C.r, -dx * k), mul3(C.u, dy * k))));
+    return;
+  }
+
+  const v = byId(drag.id); if (!v) return;
+  const E = ends(v); if (!E) return;
+  const shift = e.shiftKey && !view.is2d;
+
+  if (shift !== drag.zmode) reanchor(drag, v, x, y, shift);
+  
+  const step = snapStep();
+  let p;
+  
+  if (drag.zmode) 
+  {
+    const cur = drag.type === "tip" ? add3(E.tail, E.vec) : E.tail;
+    p = cur.slice(); p[drag.axis] = drag.anchorV + (drag.anchorY - y) / drag.ppu;
+  } 
+  else 
+  {
+    const q = planeHit(x, y, drag.axis, drag.planeV); if (!q) return;
+    p = q.map((c, i) => c + drag.off[i]); p[drag.axis] = drag.planeV;
+  }
+
+  const grid = q => snapOn ? q.map((c, i) => (i === drag.axis && !drag.zmode) ? c : roundTo(c, step)) : q;
+  const pts = snapOn ? snapTargets(v.id) : [];
+  
+  if (drag.type === "tip") 
+  {
+    const s = snapOn && nearestSnap(p, pts);
+    if (s) { p = s.pt.slice(); snapMark = s.pt; } else p = grid(p);
+    if (isValidVec(p)) v.vec = clampV(sub3(p, v.tail));
+  } 
+  else 
+  {
+    const s1 = snapOn && nearestSnap(p, pts), s2 = snapOn && nearestSnap(add3(p, E.vec), pts);
+    
+    if (s1 && (!s2 || s1.d <= s2.d)) { p = s1.pt.slice(); snapMark = s1.pt; }
+    else if (s2) { p = sub3(s2.pt, E.vec); snapMark = s2.pt; }
+    else p = grid(p);
+    
+    setTail(v, p);
+  }
+});
+
+const endPointer = e => 
+{
+  activePointers.delete(e.pointerId);
+  if (activePointers.size < 2 && drag && drag.type === "multitouch") 
+  {
+    drag = null;
+  }
+
+  if (activePointers.size === 0) 
+  {
+    drag = null;
+    snapMark = null;
+  }
+};
+
+cvs.addEventListener("pointerup", endPointer);
+cvs.addEventListener("pointercancel", endPointer);
+
+cvs.addEventListener("wheel", e => 
+{
+  e.preventDefault();
+  view.scale = Math.max(minScale(), Math.min(400, view.scale * Math.exp(-e.deltaY * (e.deltaMode ? 16 : 1) * 0.0015)));
+}, { passive: false });
+
+window.addEventListener("keydown", e => 
+{
+  const typing = /INPUT|TEXTAREA/.test((document.activeElement || {}).tagName || "");
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") 
+  {
+    const it = byId(selId); if (it) { e.preventDefault(); duplicate(it); }
+  } 
+  else if (!typing && (e.key === "Delete" || e.key === "Backspace") && selId) { e.preventDefault(); removeItem(selId); }
+  else if (!typing && e.key === "Escape") select(null);
+});
+
+/* toolbar */
+const $ = id => document.getElementById(id);
+const MODE_VIEW = { xy: [-Math.PI / 2, Math.PI / 2], yz: [0, 0], xz: [-Math.PI / 2, 0] };
+
+function setMode(mode) 
+{
+  if (mode === view.mode) return;
+  if (view.mode === "3d") view.saved = { az: view.tAz, el: view.tEl };
+  if (mode === "3d") 
+  { 
+    view.tAz = view.saved.az; 
+    view.tEl = view.saved.el; 
+    view.tDist = 30; 
+  }
+  else 
+  { 
+    [view.tAz, view.tEl] = MODE_VIEW[mode]; 
+    view.tDist = 4000; 
+  }
+  
+  view.mode = mode; view.is2d = mode !== "3d";
+  for (const m of ["3d", "xy", "yz", "xz"]) $("v" + m).classList.toggle("on", m === mode);
+  updateHint();
+}
+
+for (const m of ["3d", "xy", "yz", "xz"]) $("v" + m).onclick = () => setMode(m);
+
+$("snapBtn").onclick = () => { snapOn = !snapOn; $("snapBtn").classList.toggle("on", snapOn); };
+
+function fitRange() 
+{
+  // zoom so the whole ±rangeN box is in view
+  if (rangeN) view.scale = Math.max(minScale(), Math.min(400, 0.4 * Math.min(W, H) / rangeN));
+}
+
+const rangeIn = $("rangeIn");
+
+function applyRange() 
+{
+  const v = parseFloat(rangeIn.value);
+  if (rangeIn.value.trim() === "" || !isFinite(v)) 
+  { 
+    rangeN = null; rangeIn.value = ""; 
+    return; 
+  }
+
+  rangeN = Math.max(1, Math.min(LIM, Math.round(v))); rangeIn.value = rangeN;
+  view.target = [0, 0, 0]; fitRange();
+}
+
+rangeIn.addEventListener("change", applyRange);
+rangeIn.addEventListener("keydown", ev => { if (ev.key === "Enter") rangeIn.blur(); });
+
+$("resetView").onclick = () => {
+  view.target = [0, 0, 0]; view.scale = 52; fitRange();
+  if (view.is2d) { [view.tAz, view.tEl] = MODE_VIEW[view.mode]; }
+  else { view.tAz = -60 * Math.PI / 180; view.tEl = 28 * Math.PI / 180; }
+};
+
+$("addVec").onclick = () => { const v = addVector(); select(v.id); rebuildList(); focusRow(v.id, ".def"); };
+const opBtn = $("addOp"), opMenu = $("opMenu");
+const closeMenu = () => { opMenu.hidden = true; opBtn.setAttribute("aria-expanded", "false"); };
+opBtn.onclick = ev => { ev.stopPropagation(); opMenu.hidden = !opMenu.hidden; opBtn.setAttribute("aria-expanded", String(!opMenu.hidden)); };
+opMenu.addEventListener("click", ev => {
+  const b = ev.target.closest("button[data-kind]"); if (!b) return;
+  const it = addExpr(b.dataset.kind); select(it.id); rebuildList(); closeMenu(); focusRow(it.id, ".expr");
+});
+document.addEventListener("click", closeMenu);
+window.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu(); });
+
+
+function updateHint() 
+{
+  $("hint").textContent = view.is2d
+    ? "Drag tip to resize · drag shaft/sum to move · pinch to zoom · two-finger drag to pan · scroll to zoom"
+    : "Drag tip to resize · drag shaft/sum to move · Shift-drag for depth · pinch to zoom · two-finger drag to pan · drag background to orbit";
+}
+
+/* sidebar */
+const listEl = $("list");
+const rowEls = new Map();
+
+function focusRow(id, sel) 
+{
+  const r = rowEls.get(id);
+  
+  if (r) 
+  {
+    const i = r.querySelector(sel);
+    i.focus();
+    
+    if (i.select) i.select();
+    
+    r.scrollIntoView({ block: "nearest" });
+  }
+}
+
+const OP_INFO = 
+{
+  sum:   { ph: "a + b",  tip: "Add or subtract vectors, e.g. a + b - 2c" },
+  cross: { ph: "a × b",  tip: "Cross product of two vectors, e.g. a × b (or a x b)" },
+  dot:   { ph: "a · b",  tip: "Dot product of two vectors, e.g. a · b (or a . b)" },
+};
+
+function rebuildList() 
+{
+  listEl.innerHTML = ""; rowEls.clear();
+  for (const it of items) 
+  {
+    const row = document.createElement("div");
+    row.className = "row"; row.style.setProperty("--c", it.color);
+    const isVec = it.kind === "vec", isDot = it.kind === "dot", info = OP_INFO[it.kind];
+    const gutter = isDot
+      ? `<button class="dot scalar" tabindex="-1" title="Dot product (a number)" aria-label="Dot product">·</button>`
+      : `<button class="dot ${isVec ? "" : "dotted"}" title="Show / hide" aria-label="Toggle visibility"></button>`;
+    row.innerHTML =
+      `<div class="gut"><span class="n"></span>${gutter}</div>
+       <div class="main">` + (isVec
+        ? `<div class="eq"><input class="name" spellcheck="false" maxlength="14" title="Name" aria-label="Vector name"><span class="op">=</span><input class="def" spellcheck="false" title="Components, e.g. (3, 1, 0)" aria-label="Vector components"></div>
+           <div class="meta"><span class="len"></span><label class="tl">tail <input class="tail" spellcheck="false" aria-label="Tail position"></label></div>`
+        : `<div class="eq">` + (isDot ? "" : `<input class="name" spellcheck="false" maxlength="14" placeholder="name" title="Optional: give this result a name so other rows can use it" aria-label="Result name"><span class="op">=</span>`) + `<input class="expr" spellcheck="false" placeholder="${info.ph}" title="${info.tip}" aria-label="${info.tip}"></div>
+           <div class="meta"><span class="res"></span><span class="mag"></span>` + (isDot ? "" :
+           `<label class="tl">tail <input class="tail" spellcheck="false" aria-label="Result anchor position"></label><button class="unpin" title="Go back to starting at the first vector's tail" aria-label="Reset result tail anchor">↺ follow tail</button>`) + `</div>`) +
+      `</div>
+       <div class="act">${isDot ? "" : `<button class="dup" title="Duplicate (Ctrl+D)" aria-label="Duplicate item">⧉</button>`}<button class="del" title="Delete" aria-label="Delete item">×</button></div>`;
+    const id = it.id, get = () => byId(id);
+    row.addEventListener("pointerdown", () => { select(id); syncRows(); });
+    if (!isDot) row.querySelector(".dot").onclick = ev => { ev.stopPropagation(); const t = get(); t.visible = !t.visible; };
+    row.querySelector(".del").onclick = ev => { ev.stopPropagation(); removeItem(id); };
+    if (!isDot) row.querySelector(".dup").onclick = ev => { ev.stopPropagation(); duplicate(get()); };
+    const nameClash = (n, id) => items.some(v => v.id !== id && v.name === n);
+    if (!isVec && !isDot) {
+      const nameI = row.querySelector(".name");
+      nameI.addEventListener("input", () => {
+        const t = get(), n = nameI.value.trim();
+        if (n !== "" && (!NAME_RE.test(n) || nameClash(n, id))) { nameI.classList.add("bad"); return; }
+        nameI.classList.remove("bad");
+        const old = t.name; t.name = n;
+        if (old) for (const s of items) if (s.kind !== "vec") s.expr = s.expr.replace(/[A-Za-z][A-Za-z0-9_']*/g, w => w === old ? n : w);
+      });
+      nameI.addEventListener("focus", () => { select(id); syncRows(); });
+      nameI.addEventListener("blur", () => nameI.classList.remove("bad"));
+      nameI.addEventListener("keydown", ev => { if (ev.key === "Enter") nameI.blur(); });
+    }
+    if (isVec) {
+      const nameI = row.querySelector(".name"), defI = row.querySelector(".def"), tailI = row.querySelector(".tail");
+      nameI.addEventListener("input", () => {
+        const t = get(), n = nameI.value.trim(), clash = nameClash(n, id);
+        if (!NAME_RE.test(n) || clash) { nameI.classList.add("bad"); return; }
+        nameI.classList.remove("bad");
+        const old = t.name; t.name = n;
+        for (const s of items) if (s.kind !== "vec") s.expr = s.expr.replace(/[A-Za-z][A-Za-z0-9_']*/g, w => w === old ? n : w);
+      });
+      defI.addEventListener("input", () => { const v = parseVec(defI.value); defI.classList.toggle("bad", !v); if (v) get().vec = v; });
+      tailI.addEventListener("input", () => { const v = parseVec(tailI.value); tailI.classList.toggle("bad", !v); if (v) get().tail = v; });
+      for (const i of [nameI, defI, tailI]) {
+        i.addEventListener("focus", () => { select(id); syncRows(); });
+        i.addEventListener("blur", () => i.classList.remove("bad"));
+        i.addEventListener("keydown", ev => { if (ev.key === "Enter") i.blur(); });
+      }
+    } else {
+      const exI = row.querySelector(".expr");
+      exI.addEventListener("input", () => { get().expr = exI.value; });
+      exI.addEventListener("focus", () => { select(id); syncRows(); });
+      exI.addEventListener("keydown", ev => { if (ev.key === "Enter") exI.blur(); });
+      const tI = row.querySelector(".tail");
+      if (tI) {
+        tI.addEventListener("input", () => { const v = parseVec(tI.value); tI.classList.toggle("bad", !v); if (v) get().anchor = v; });
+        tI.addEventListener("focus", () => { select(id); syncRows(); });
+        tI.addEventListener("blur", () => tI.classList.remove("bad"));
+        tI.addEventListener("keydown", ev => { if (ev.key === "Enter") tI.blur(); });
+        row.querySelector(".unpin").onclick = ev => { ev.stopPropagation(); get().anchor = null; };
+      }
+    }
+    listEl.appendChild(row); rowEls.set(id, row);
+  }
+}
+
+function setVal(inp, v) 
+{ 
+  if (document.activeElement !== inp && inp.value !== v) inp.value = v; 
+}
+
+function setText(el, t, err) 
+{ 
+  if (el.textContent !== t) el.textContent = t;
+  el.classList.toggle("err", !!err); 
+}
+
+function syncRows() 
+{
+  items.forEach((it, idx) => {
+    const row = rowEls.get(it.id); if (!row) return;
+    row.classList.toggle("sel", it.id === selId);
+    row.querySelector(".n").textContent = idx + 1;
+    if (it.kind !== "dot") row.querySelector(".dot").classList.toggle("off", !it.visible);
+    if (it.kind === "vec") {
+      setVal(row.querySelector(".name"), it.name);
+      setVal(row.querySelector(".def"), fmtVec(it.vec));
+      setVal(row.querySelector(".tail"), fmtVec(it.tail));
+      setText(row.querySelector(".len"), "|" + it.name + "| = " + fmt(len3(it.vec)));   // magnitude
+      return;
+    }
+    
+    setVal(row.querySelector(".expr"), it.expr);
+    
+    if (it.kind !== "dot") setVal(row.querySelector(".name"), it.name || "");
+    
+    const res = row.querySelector(".res"), mag = row.querySelector(".mag");
+    
+    if (it.kind === "dot") 
+    {
+      const r = evalDot(it.expr);
+      if (r.err) { setText(res, r.err, true); setText(mag, ""); return; }
+      setText(res, r.label + " = " + fmt(r.value));
+      setText(mag, r.angle === null ? "" : "angle " + fmt(r.angle) + "°");
+      return;
+    }
+
+    const r = evalItem(it);
+    
+    if (r.err) 
+    { 
+      setText(res, r.err, true); setText(mag, ""); 
+    }
+    else 
+    {
+      setText(res, "= " + fmtVec(r.vec));
+      setText(mag, "|" + r.label + "| = " + fmt(len3(r.vec)));                          // magnitude of the result
+      setVal(row.querySelector(".tail"), fmtVec(r.start));
+    }
+    row.querySelector(".unpin").classList.toggle("on", !!it.anchor);
+  });
+}
+
+/* main */
+function resize() 
+{
+  const r = cvs.parentElement.getBoundingClientRect();
+  DPR = window.devicePixelRatio || 1; 
+  W = r.width; H = r.height;
+  cvs.width = Math.round(W * DPR); 
+  cvs.height = Math.round(H * DPR);
+}
+
+new ResizeObserver(resize).observe(cvs.parentElement);
+
+function frame() 
+{ 
+  updateCamera(); 
+  draw(); 
+  syncRows(); 
+  requestAnimationFrame(frame); 
+}
+
+(function init() 
+{
+  addVector({ name: "a", vec: [3, 1, 0] });
+  addVector({ name: "b", vec: [1, 2, 0] });
+  addSum("a + b");
+  rebuildList(); updateHint(); resize(); frame();
+})();
+</script>
+</body>
+</html>
