@@ -67,6 +67,7 @@
       #list {
         flex: 1;
         overflow-y: auto;
+        position: relative;
       }
 
       .row {
@@ -173,6 +174,15 @@
         font-size: 20px;
         color: #555;
         font-family: "Times New Roman", serif;
+      }
+      .eq .slab {
+        flex: none;
+        font:
+          italic bold 20px "Times New Roman",
+          Georgia,
+          serif; /* same as the vector names */
+        color: #111;
+        padding: 2px 3px;
       }
       .meta {
         font-size: 12px;
@@ -283,6 +293,10 @@
         box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
         z-index: 20;
         padding: 4px;
+      }
+      .menu.left {
+        left: -84px; /* the Geometry button sits left of centre: pull its menu back inside the panel */
+        right: auto;
       }
       .menu[hidden] {
         display: none;
@@ -421,6 +435,64 @@
         opacity: 0.4;
       }
 
+      .eq .pn,
+      .eq .pv {
+        flex: none;
+        font-style: italic;
+      }
+      .eq .pn {
+        font-weight: 700;
+      }
+      .eq .pn,
+      .eq .pv {
+        padding-left: 1px;
+        padding-right: 1px;
+      }
+      .eq .pvl {
+        font-style: italic;
+      }
+      .eq.par {
+        gap: 2px 3px;
+      }
+      .eq .pq,
+      .eq .pd {
+        flex: 1 1 96px;
+      }
+      .tctl {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 4px;
+        font-size: 13px;
+        color: #555;
+        font-style: italic;
+      }
+      .tctl .trng {
+        flex: 1;
+        min-width: 60px;
+        height: 18px;
+        padding: 0;
+      }
+      .tctl .tnum {
+        width: 64px;
+        font-size: 13px;
+        font-style: normal;
+        border: 0;
+        border-bottom: 2px solid #ddd;
+        background: transparent;
+        outline: none;
+        padding: 1px 2px;
+        font-family: inherit;
+        touch-action: manipulation;
+      }
+      .tctl .tnum:focus {
+        border-bottom-color: #2d70b3;
+      }
+      .tctl .tnum.bad {
+        border-bottom-color: #d33;
+        background: #fff3f3;
+      }
+
       /* ---------- stage ---------- */
       #stage {
         flex: 1;
@@ -532,7 +604,22 @@
       <aside id="side">
         <header>
           <h1>Vectors</h1>
-          <button class="hbtn" id="addVec" aria-label="Add new vector">+ Vector</button>
+          <div class="menuwrap">
+            <button
+              class="hbtn"
+              id="addGeo"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-label="Add a vector, sphere or line"
+            >
+              + Geometry ▾
+            </button>
+            <div class="menu left" id="geoMenu" role="menu" hidden>
+              <button role="menuitem" data-kind="vec">Vector <span>(x, y, z)</span></button>
+              <button role="menuitem" data-kind="sphere">Sphere <span>radius vector a</span></button>
+              <button role="menuitem" data-kind="param">Parametric line <span>Q + t·d</span></button>
+            </div>
+          </div>
           <div class="menuwrap">
             <button
               class="hbtn"
@@ -658,6 +745,8 @@
       const SUM_COLOR = "#1a1a1a";
       const CROSS_COLOR = "#757575";
       const DOT_COLOR = "#555555";
+      const PARAM_COLOR = "#00838f";
+      const SPHERE_COLOR = "#c2185b";
       const AXIS_COLORS = ["#d93025", "#1e8e3e", "#1a73e8"]; // x: red, y: green, z: blue
       const NAME_RE = /^[A-Za-z][A-Za-z0-9_']*$/;
 
@@ -714,7 +803,32 @@
       const clampV = (v) => [clampN(v[0]), clampN(v[1]), clampN(v[2])];
 
       const vecs = () => items.filter((i) => i.kind === "vec");
-      const namedItem = (n) => items.find((i) => (i.kind === "vec" || isArrow(i)) && i.name === n);
+      /* Memoising scope: while one is open (a frame, a hover test, one top-level evaluation) every vector or
+         formula is worked out at most once, however many other rows refer to it. Nothing is kept after the
+         outermost scope closes, so a value changed by a handler is never read stale. */
+      let cacheDepth = 0,
+        nameMap = null;
+      const evalCache = new Map();
+      function withEvalCache(fn) {
+        if (cacheDepth) return fn();
+        cacheDepth++;
+        try {
+          return fn();
+        } finally {
+          cacheDepth--;
+          evalCache.clear();
+          nameMap = null;
+        }
+      }
+      function namedItem(n) {
+        if (!cacheDepth) return items.find((i) => (i.kind === "vec" || isArrow(i)) && i.name === n);
+        if (!nameMap) {
+          nameMap = new Map(); // first item wins, like find()
+          for (const i of items)
+            if ((i.kind === "vec" || isArrow(i)) && !nameMap.has(i.name)) nameMap.set(i.name, i);
+        }
+        return nameMap.get(n);
+      }
       const byName = namedItem;
       const evalStack = []; // ids being evaluated, to catch circular definitions
       // the vector behind a name: a plain vector, or the (live) result of a named sum / cross product
@@ -912,6 +1026,14 @@
       // a vector defined from other vectors, e.g. "2a + (1,0,0)"  ->  { vec }  or  { err }
       function evalFormula(it, text) {
         if (evalStack.includes(it.id)) return { err: "“" + it.name + "” is defined in terms of itself" };
+        return withEvalCache(() => {
+          if (text !== undefined) return evalFormulaRaw(it, text); // a text being typed is never cached
+          let r = evalCache.get(it.id);
+          if (!r) evalCache.set(it.id, (r = evalFormulaRaw(it)));
+          return r;
+        });
+      }
+      function evalFormulaRaw(it, text) {
         evalStack.push(it.id);
         try {
           const v = evaluate(text === undefined ? it.formula : text, true);
@@ -956,7 +1078,10 @@
       }
       function renameRefs(old, n) {
         for (const s of items) {
-          if (s.kind !== "vec")
+          if (s.kind === "param") {
+            s.qExpr = renameIn(s.qExpr, old, n);
+            s.dExpr = renameIn(s.dExpr, old, n);
+          } else if (s.kind !== "vec")
             s.expr = s.expr.replace(/[A-Za-z][A-Za-z0-9_']*/g, (w) => (w === old ? n : w));
           else if (s.formula !== null) s.formula = renameIn(s.formula, old, n);
         }
@@ -1097,6 +1222,13 @@
 
       const isArrow = (it) => it.kind === "sum" || it.kind === "cross"; // rows that draw a movable vector
       function evalItem(it) {
+        return withEvalCache(() => {
+          let r = evalCache.get(it.id);
+          if (!r) evalCache.set(it.id, (r = evalItemRaw(it)));
+          return r;
+        });
+      }
+      function evalItemRaw(it) {
         evalStack.push(it.id);
         try {
           return it.kind === "cross" ? evalCross(it.expr, it.anchor) : evalSum(it.expr, it.anchor);
@@ -1154,8 +1286,111 @@
       }
       const addSum = (expr) => addExpr("sum", expr);
 
+      /* sphere: its radius vector is a vector name or a sum (a, 2a, a + b ...). The centre is the tail of that
+         vector and the radius is its length, so the sphere follows the vector when it is moved or edited. */
+      function addSphere() {
+        const it = {
+          id: nextId++,
+          kind: "sphere",
+          expr: vecs().length ? vecs()[0].name : "",
+          color: SPHERE_COLOR,
+          visible: true,
+          dotted: false,
+          showLabel: true,
+        };
+        items.push(it);
+        return it;
+      }
+      function evalSphere(it) {
+        return withEvalCache(() => {
+          let r = evalCache.get(it.id);
+          if (!r) evalCache.set(it.id, (r = evalSphereRaw(it)));
+          return r;
+        });
+      }
+      function evalSphereRaw(it) {
+        if (!it.expr.trim()) return { err: "type a vector name, e.g. a" };
+        evalStack.push(it.id);
+        try {
+          const r = evalSum(it.expr, null);
+          if (r.err) return { err: r.err };
+          return { center: r.start, vec: r.vec, R: len3(r.vec), label: r.label };
+        } finally {
+          evalStack.pop();
+        }
+      }
+
+      // parametric line P(t) = Q + t·d: Q and d are vector expressions (tuples, vector names, sums...)
+      function addParam() {
+        const first = vecs()[0];
+        const it = {
+          id: nextId++,
+          kind: "param",
+          name: "",
+          qExpr: "(-1, 2, 0)",
+          dExpr: first ? first.name : "(1, 1, 0)",
+          t: 1,
+          color: PARAM_COLOR,
+          visible: true,
+          dotted: false,
+          showLabel: true,
+          perr: null,
+          lname: "P", // name of the line, shown as P(1.5)
+          pname: "t", // name of the parameter variable
+        };
+        items.push(it);
+        return it;
+      }
+      function evalParam(it) {
+        return withEvalCache(() => {
+          let r = evalCache.get(it.id);
+          if (!r) evalCache.set(it.id, (r = evalParamRaw(it)));
+          return r;
+        });
+      }
+      function evalParamRaw(it) {
+        const q = evalFormula(it, it.qExpr);
+        if (q.err) return { err: "Q: " + q.err };
+        const d = evalFormula(it, it.dExpr);
+        if (d.err) return { err: "d: " + d.err };
+        return { Q: q.vec, d: d.vec, P: clampV(add3(q.vec, mul3(d.vec, it.t))) };
+      }
+      // set t so that P(t) is as close as possible to the screen point (x, y)
+      function paramT(it, x, y) {
+        const r = evalParam(it);
+        if (r.err || len3(r.d) < 1e-9) return;
+        let t = it.t;
+        for (let k = 0; k < 6; k++) {
+          const a = proj(add3(r.Q, mul3(r.d, t))),
+            b = proj(add3(r.Q, mul3(r.d, t + 0.01)));
+          if (!a || !b) return;
+          const vx = (b[0] - a[0]) / 0.01,
+            vy = (b[1] - a[1]) / 0.01,
+            vv = vx * vx + vy * vy;
+          if (vv < 1e-9) return;
+          t += ((x - a[0]) * vx + (y - a[1]) * vy) / vv;
+        }
+        it.t = clampN(snapOn ? roundTo(t, 0.1) : t);
+      }
+
       function duplicate(it, offset) {
         if (!it) return null;
+        if (it.kind === "param") {
+          const moved = offset ? offset.some(Boolean) : true;
+          const c = { ...it, id: nextId++, perr: null };
+          if (moved) c.qExpr = "(" + it.qExpr + ") + (1, 1, 0)";
+          items.splice(items.indexOf(it) + 1, 0, c);
+          select(c.id);
+          rebuildList();
+          return c;
+        }
+        if (it.kind === "sphere") {
+          const c = { ...it, id: nextId++ };
+          items.splice(items.indexOf(it) + 1, 0, c);
+          select(c.id);
+          rebuildList();
+          return c;
+        }
         if (it.kind !== "vec") {
           const E = ends(it);
           const c = {
@@ -1222,12 +1457,14 @@
         view.dist = Math.exp(Math.log(view.dist) + (Math.log(view.tDist) - Math.log(view.dist)) * 0.18);
         if (Math.abs(da) < 1e-4) view.az = view.tAz;
         if (Math.abs(view.tEl - view.el) < 1e-4) view.el = view.tEl;
+        if (Math.abs(Math.log(view.tDist / view.dist)) < 1e-3) view.dist = view.tDist;
         const a = view.az,
           e = view.el;
         const d = [Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)];
         C.f = mul3(d, -1);
         C.r = [-Math.sin(a), Math.cos(a), 0];
         C.u = cross3(C.r, C.f);
+        return view.az !== view.tAz || view.el !== view.tEl || view.dist !== view.tDist; // still easing?
       }
 
       const NEAR = 0.5;
@@ -1544,10 +1781,219 @@
         text(str, x, y, nameFont, col);
       }
 
+      // cut a segment where it passes behind the camera, keeping a margin so it still projects
+      function nearClip(a, b) {
+        const m = 1,
+          da = depth(a),
+          db = depth(b);
+        if (da < m && db < m) return null;
+        if (da < m) a = lerp3(a, b, (m - da) / (db - da));
+        else if (db < m) b = lerp3(b, a, (m - db) / (da - db));
+        return [a, b];
+      }
+
+      function drawParam(it) {
+        const r = evalParam(it);
+        if (r.err) return;
+        const sel = it.id === selId,
+          dl = len3(r.d);
+        if (dl > 1e-9) {
+          // the whole line, clipped to the screen
+          const K = 400 / dl,
+            ends = nearClip(sub3(r.Q, mul3(r.d, K)), add3(r.Q, mul3(r.d, K))),
+            s = ends && segScreen(ends[0], ends[1]),
+            cl = s && clipLine(s.p[0], s.p[1], s.q[0], s.q[1], -50, -50, W + 50, H + 50);
+          if (cl) {
+            ctx.save();
+            ctx.globalAlpha = 0.6;
+            ctx.strokeStyle = it.color;
+            ctx.lineWidth = sel ? 2.6 : 1.8;
+            ctx.lineCap = "round";
+            ctx.setLineDash(it.dotted ? [0.01, 7] : []);
+            ctx.beginPath();
+            ctx.moveTo(cl[0], cl[1]);
+            ctx.lineTo(cl[2], cl[3]);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+        const moved = len3(sub3(r.P, r.Q)) > 1e-6;
+        const s2 = moved
+          ? drawArrow(r.Q, r.P, { color: it.color, width: sel ? 4.5 : 3.2, dotted: it.dotted, halo: sel })
+          : null;
+        for (const [pt, rad] of [
+          [r.Q, 3],
+          [r.P, 5],
+        ]) {
+          const q = proj(pt);
+          if (!q) continue;
+          ctx.fillStyle = it.color;
+          ctx.beginPath();
+          ctx.arc(q[0], q[1], rad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([]);
+          ctx.stroke();
+        }
+        if (moved && labelsOn && it.showLabel !== false)
+          label(s2, r.Q, r.P, it.lname + "(" + fmt(it.t) + ")", it.color, sel);
+      }
+
+      /* A sphere is drawn as the circle you see around it (its outline), three great circles for depth (the
+         far halves fainter) and a light fill. The outline of a ball seen from a point is a circle in a plane
+         facing the camera, so it stays correct under the perspective. All points are returned in world space. */
+      function sphereRing(c, R) {
+        const od = mirror(c),
+          cam = sub3(view.target, mul3(C.f, view.dist)),
+          v = sub3(cam, od),
+          d = len3(v);
+        if (!(d > R * 1.001)) return null; // the camera is inside the sphere: no outline
+        const n = mul3(v, 1 / d),
+          k = (R * R) / (d * d),
+          rr = R * Math.sqrt(1 - k),
+          cc = add3(od, mul3(v, k)),
+          h = Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0],
+          u1 = cross3(n, h),
+          u2 = cross3(n, u1),
+          a = mul3(u1, rr / len3(u1)),
+          b = mul3(u2, rr / len3(u2)),
+          pts = [];
+        for (let i = 0; i <= 72; i++) {
+          const t = (i / 72) * Math.PI * 2;
+          pts.push(mirror(add3(cc, add3(mul3(a, Math.cos(t)), mul3(b, Math.sin(t))))));
+        }
+        return pts;
+      }
+      function ringPath(pts) {
+        let pen = false;
+        for (const p of pts) {
+          const q = proj(p);
+          if (!q) {
+            pen = false;
+            continue;
+          }
+          if (pen) ctx.lineTo(q[0], q[1]);
+          else ctx.moveTo(q[0], q[1]);
+          pen = true;
+        }
+      }
+      function drawSphere(it) {
+        const r = evalSphere(it);
+        if (r.err) return;
+        const sel = it.id === selId,
+          c = r.center,
+          R = r.R,
+          dash = it.dotted ? [0.01, 7] : [];
+        ctx.save();
+        ctx.strokeStyle = it.color;
+        ctx.lineCap = "round";
+        if (R > 1e-9) {
+          const ring = sphereRing(c, R);
+          if (ring) {
+            ctx.globalAlpha = 0.07;
+            ctx.fillStyle = it.color;
+            ctx.beginPath();
+            ringPath(ring);
+            ctx.fill();
+          }
+          // great circles in the three coordinate planes: near half stronger, far half fainter
+          const od = mirror(c),
+            cam = sub3(view.target, mul3(C.f, view.dist)),
+            front = new Path2D(),
+            back = new Path2D();
+          const N = 72;
+          for (let k = 0; k < 3; k++) {
+            const i1 = (k + 1) % 3,
+              i2 = (k + 2) % 3;
+            let prev = null;
+            for (let i = 0; i <= N; i++) {
+              const t = (i / N) * Math.PI * 2,
+                p = c.slice();
+              p[i1] += R * Math.cos(t);
+              p[i2] += R * Math.sin(t);
+              const q = proj(p);
+              if (prev && prev.q && q) {
+                const pd = mirror(prev.p),
+                  isFront = dot3(sub3(pd, od), sub3(cam, pd)) > 0,
+                  path = isFront ? front : back;
+                path.moveTo(prev.q[0], prev.q[1]);
+                path.lineTo(q[0], q[1]);
+              }
+              prev = { p, q };
+            }
+          }
+          ctx.setLineDash(dash);
+          ctx.lineWidth = 1.2;
+          ctx.globalAlpha = 0.18;
+          ctx.stroke(back);
+          ctx.globalAlpha = 0.5;
+          ctx.stroke(front);
+          if (ring) {
+            ctx.globalAlpha = 0.8;
+            ctx.lineWidth = sel ? 2.8 : 1.9;
+            ctx.beginPath();
+            ringPath(ring);
+            ctx.stroke();
+          }
+          // the radius itself
+          const s = segScreen(c, add3(c, r.vec));
+          if (s) {
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 0.5;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(s.p[0], s.p[1]);
+            ctx.lineTo(s.q[0], s.q[1]);
+            ctx.stroke();
+          }
+          if (labelsOn && it.showLabel !== false) {
+            let top = null;
+            if (ring)
+              for (const p of ring) {
+                const q = proj(p);
+                if (q && (!top || q[1] < top[1])) top = q;
+              }
+            const q = top || proj(c);
+            if (q && q[0] > -50 && q[0] < W + 50 && q[1] > -50 && q[1] < H + 50) {
+              ctx.globalAlpha = 1;
+              text(
+                "r = " + fmt(R),
+                q[0],
+                q[1] - labelSize * 0.9,
+                `italic 600 ${labelSize}px 'Times New Roman', serif`,
+                it.color,
+              );
+            }
+          }
+        }
+        // the centre
+        const q0 = proj(c);
+        if (q0) {
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = it.color;
+          ctx.beginPath();
+          ctx.arc(q0[0], q0[1], 3.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       function draw() {
         ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        // every frame starts from the same drawing state (the grid relied on leftovers from the previous frame)
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
         ctx.clearRect(0, 0, W, H);
         drawGrid();
+
+        for (const it of items) if (it.kind === "sphere" && it.visible) drawSphere(it);
 
         for (const it of items) {
           // sums / differences / cross products
@@ -1568,6 +2014,8 @@
           });
           if (labelsOn && it.showLabel !== false) label(s, r.start, r.end, it.name || r.label, it.color, sel);
         }
+
+        for (const it of items) if (it.kind === "param" && it.visible) drawParam(it);
 
         // a selected dot product highlights the two vectors it uses
         const hl = new Set([selId]);
@@ -1622,6 +2070,9 @@
       }
 
       function hitTest(x, y) {
+        return withEvalCache(() => hitTestRaw(x, y));
+      }
+      function hitTestRaw(x, y) {
         const vs = vecs().filter((v) => v.visible);
         for (let i = vs.length - 1; i >= 0; i--) {
           const q = proj(tipOf(vs[i]));
@@ -1637,6 +2088,28 @@
           if (r.err) continue;
           const s = segScreen(r.start, r.end);
           if (s && segDist(x, y, s.p, s.q) <= 12) return { id: it.id, part: "sum" };
+        }
+        for (const it of items) {
+          if (it.kind !== "param" || !it.visible) continue;
+          const r = evalParam(it);
+          if (r.err) continue;
+          const pq = proj(r.P);
+          if (pq && Math.hypot(pq[0] - x, pq[1] - y) <= 14) return { id: it.id, part: "pt" };
+          const s = segScreen(r.Q, r.P);
+          if (s && segDist(x, y, s.p, s.q) <= 10) return { id: it.id, part: "arrow" };
+        }
+        for (const it of items) {
+          if (it.kind !== "sphere" || !it.visible) continue;
+          const r = evalSphere(it);
+          if (r.err || r.R < 1e-9) continue;
+          const ring = sphereRing(r.center, r.R);
+          if (!ring) continue;
+          let prev = null;
+          for (const p of ring) {
+            const q = proj(p);
+            if (prev && q && segDist(x, y, prev, q) <= 8) return { id: it.id, part: "sphere" };
+            prev = q;
+          }
         }
         return null;
       }
@@ -1714,6 +2187,16 @@
         if (e.altKey) {
           v = duplicate(v, [0, 0, 0]);
           h.part = "body";
+        }
+        if (v.kind === "param") {
+          // drag the point P along its line to change t; the rest just selects
+          if (h.part === "pt") {
+            drag.type = "param";
+            drag.id = v.id;
+            paramT(v, x, y);
+          } else drag = null;
+          syncRows();
+          return;
         }
         drag.type = h.part === "tip" && v.kind === "vec" ? "tip" : "move";
         drag.id = v.id;
@@ -1808,6 +2291,12 @@
         if (drag.type === "pan") {
           const k = 1 / view.scale;
           view.target = clampV(add3(view.target, add3(mul3(C.r, -dx * k), mul3(C.u, dy * k))));
+          return;
+        }
+
+        if (drag.type === "param") {
+          const pv = byId(drag.id);
+          if (pv) paramT(pv, x, y);
           return;
         }
 
@@ -1960,32 +2449,44 @@
           view.tEl = (28 * Math.PI) / 180;
         }
       };
-      $("addVec").onclick = () => {
-        const v = addVector();
-        select(v.id);
-        rebuildList();
-        focusRow(v.id, ".def");
-      };
-      const opBtn = $("addOp"),
-        opMenu = $("opMenu");
+      // two drop-down menus in the header: geometry (vector, sphere, line) and operations (sum, dot, cross)
+      const menus = [
+        [$("addGeo"), $("geoMenu")],
+        [$("addOp"), $("opMenu")],
+      ];
       const closeMenu = () => {
-        opMenu.hidden = true;
-        opBtn.setAttribute("aria-expanded", "false");
+        for (const [btn, menu] of menus) {
+          menu.hidden = true;
+          btn.setAttribute("aria-expanded", "false");
+        }
       };
-      opBtn.onclick = (ev) => {
-        ev.stopPropagation();
-        opMenu.hidden = !opMenu.hidden;
-        opBtn.setAttribute("aria-expanded", String(!opMenu.hidden));
-      };
-      opMenu.addEventListener("click", (ev) => {
-        const b = ev.target.closest("button[data-kind]");
-        if (!b) return;
-        const it = addExpr(b.dataset.kind);
-        select(it.id);
-        rebuildList();
-        closeMenu();
-        focusRow(it.id, ".expr");
-      });
+      for (const [btn, menu] of menus) {
+        btn.onclick = (ev) => {
+          ev.stopPropagation();
+          const open = menu.hidden;
+          closeMenu(); // only one menu at a time
+          menu.hidden = !open;
+          btn.setAttribute("aria-expanded", String(open));
+        };
+        menu.addEventListener("click", (ev) => {
+          const b = ev.target.closest("button[data-kind]");
+          if (!b) return;
+          const kind = b.dataset.kind,
+            it =
+              kind === "vec"
+                ? addVector()
+                : kind === "param"
+                  ? addParam()
+                  : kind === "sphere"
+                    ? addSphere()
+                    : addExpr(kind);
+          select(it.id);
+          rebuildList();
+          closeMenu();
+          syncRows(); // fill the boxes first: a focused box is not refreshed
+          focusRow(it.id, it.kind === "vec" ? ".def" : it.kind === "param" ? ".pq" : ".expr");
+        });
+      }
       document.addEventListener("click", closeMenu);
       window.addEventListener("keydown", (e) => {
         if (e.key === "Escape") closeMenu();
@@ -2075,7 +2576,8 @@
           mirrored +
           (view.is2d
             ? "Drag tip to resize · drag shaft/sum to move · pinch to zoom · two-finger drag to pan · scroll to zoom"
-            : "Drag tip to resize · drag shaft/sum to move · Shift-drag for depth · pinch to zoom · two-finger drag to pan · drag background to orbit");
+            : "Drag tip to resize · drag shaft/sum to move · Shift-drag for depth · pinch to zoom · two-finger drag to pan · drag background to orbit") +
+          (items.length > SOFT_CAP ? " · " + items.length + " items: this many can slow the page down" : "");
       }
 
       /* ======================================================== sidebar ======= */
@@ -2086,15 +2588,16 @@
       };
       // the name box grows with what is typed; a long name moves the components onto the next line
       const meas = document.createElement("canvas").getContext("2d");
-      function fitName(inp) {
+      function fitName(inp, min = 62, mw) {
         if (!inp) return;
         const main = inp.closest(".main"),
-          key = inp.value + "|" + (inp.placeholder || "") + "|" + main.clientWidth;
+          width = mw ?? main.clientWidth, // callers pass a width read earlier, to avoid forcing a re-layout
+          key = inp.value + "|" + (inp.placeholder || "") + "|" + width;
         if (inp.dataset.k === key) return;
         inp.dataset.k = key;
         meas.font = "italic bold 20px 'Times New Roman', Georgia, serif";
         const w = Math.ceil(meas.measureText(inp.value || inp.placeholder || "").width) + 14;
-        inp.style.width = Math.max(62, Math.min(w, main.clientWidth - 40)) + "px";
+        inp.style.width = Math.max(min, Math.min(w, width - 40)) + "px";
       }
       const rowEls = new Map();
 
@@ -2112,17 +2615,135 @@
         sum: { ph: "a + b", tip: "Add or subtract vectors, e.g. a + b - 2c" },
         cross: { ph: "a × b", tip: "Cross product of two vectors, e.g. a × b (or a x b)" },
         dot: { ph: "a · b", tip: "Dot product of two vectors, e.g. a · b (or a . b)" },
+        sphere: {
+          ph: "a",
+          tip: "Radius vector: a vector name such as a (or a sum such as a + b). The sphere is centred at its tail, with radius equal to its length",
+        },
       };
+
+      function buildParamRow(it) {
+        const row = document.createElement("div");
+        row.className = "row";
+        row.style.setProperty("--c", it.color);
+        const id = it.id,
+          get = () => byId(id);
+        row.innerHTML = `<div class="gut"><span class="n"></span><button class="dot dotted" title="Show / hide" aria-label="Toggle visibility"></button></div>
+          <div class="main">
+            <div class="eq par">
+              <input class="pn" spellcheck="false" maxlength="12" title="Name of the line" aria-label="Line name"><span class="op">(</span><input class="pv" spellcheck="false" maxlength="8" title="Name of the parameter variable" aria-label="Parameter name"><span class="op">)</span><span class="op">=</span>
+              <input class="pq" spellcheck="false" title="Point Q: a vector or point, e.g. (0, 2, 0) or a + b" aria-label="Point Q">
+              <span class="op">+ <span class="pvl">t</span></span>
+              <input class="pd" spellcheck="false" title="Direction d: a vector, e.g. (1, 1, 0) or a" aria-label="Direction d">
+            </div>
+            <div class="tctl"><span class="pvt">t</span> <input class="trng" type="range" min="-10" max="10" step="0.05" aria-label="Parameter t slider"><input class="tnum" spellcheck="false" title="Value of the parameter (or drag the point on the graph)" aria-label="Parameter value"></div>
+            <div class="meta"><span class="res"></span><span class="sty"><button class="swatch" title="Colour" aria-label="Change colour"></button><button class="lnst" title="Switch between a solid and a dotted line" aria-label="Toggle solid or dotted line"></button><button class="lblt" title="Show or hide this name on the graph" aria-label="Toggle this label"><i>Aa</i></button></span></div>
+          </div>
+          <div class="act"><button class="dup" title="Duplicate (Ctrl+D)" aria-label="Duplicate item">⧉</button><button class="del" title="Delete" aria-label="Delete item">×</button></div>`;
+        const pick = () => {
+          select(id);
+          syncRows();
+        };
+        row.addEventListener("pointerdown", pick);
+        row.querySelector(".dot").onclick = (ev) => {
+          ev.stopPropagation();
+          const t = get();
+          t.visible = !t.visible;
+        };
+        row.querySelector(".del").onclick = (ev) => {
+          ev.stopPropagation();
+          removeItem(id);
+        };
+        row.querySelector(".dup").onclick = (ev) => {
+          ev.stopPropagation();
+          duplicate(get());
+        };
+        row.querySelector(".swatch").onclick = (ev) => {
+          ev.stopPropagation();
+          openPalette(ev.currentTarget, id);
+        };
+        row.querySelector(".lnst").onclick = (ev) => {
+          ev.stopPropagation();
+          const t = get();
+          t.dotted = !t.dotted;
+        };
+        row.querySelector(".lblt").onclick = (ev) => {
+          ev.stopPropagation();
+          const t = get();
+          t.showLabel = t.showLabel === false;
+        };
+        for (const [cls, key, tag] of [
+          ["pq", "qExpr", "Q: "],
+          ["pd", "dExpr", "d: "],
+        ]) {
+          const inp = row.querySelector("." + cls);
+          inp.addEventListener("input", () => {
+            const t = get(),
+              r = evalFormula(t, inp.value);
+            inp.classList.toggle("bad", !!r.err);
+            t.perr = r.err ? tag + r.err : null;
+            if (!r.err) t[key] = inp.value; // an invalid entry keeps the last good one
+          });
+          inp.addEventListener("focus", pick);
+          inp.addEventListener("blur", () => {
+            const t = get();
+            if (t) t.perr = null;
+            inp.classList.remove("bad");
+          });
+          inp.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter") inp.blur();
+          });
+        }
+        // the line's name and its parameter variable can be renamed (any letters, digits, _ or ')
+        for (const [cls, key] of [
+          ["pn", "lname"],
+          ["pv", "pname"],
+        ]) {
+          const inp = row.querySelector("." + cls);
+          inp.addEventListener("input", () => {
+            const v = inp.value.trim(),
+              ok = /^[\p{L}][\p{L}\p{N}_']*$/u.test(v);
+            inp.classList.toggle("bad", !ok);
+            if (ok) get()[key] = v; // an invalid entry keeps the last good one
+          });
+          inp.addEventListener("focus", pick);
+          inp.addEventListener("blur", () => inp.classList.remove("bad"));
+          inp.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter") inp.blur();
+          });
+        }
+        row.querySelector(".trng").addEventListener("input", (ev) => {
+          get().t = +ev.target.value;
+        });
+        const tn = row.querySelector(".tnum");
+        tn.addEventListener("input", () => {
+          const v = parseNum(tn.value);
+          tn.classList.toggle("bad", !isFinite(v));
+          if (isFinite(v)) get().t = clampN(v);
+        });
+        tn.addEventListener("focus", pick);
+        tn.addEventListener("blur", () => tn.classList.remove("bad"));
+        tn.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") tn.blur();
+        });
+        listEl.appendChild(row);
+        rowEls.set(id, row);
+      }
 
       function rebuildList() {
         listEl.innerHTML = "";
         rowEls.clear();
+        syncedRows.clear();
         for (const it of items) {
+          if (it.kind === "param") {
+            buildParamRow(it);
+            continue;
+          }
           const row = document.createElement("div");
           row.className = "row";
           row.style.setProperty("--c", it.color);
           const isVec = it.kind === "vec",
             isDot = it.kind === "dot",
+            isSph = it.kind === "sphere",
             info = OP_INFO[it.kind];
           const gutter = isDot
             ? `<button class="dot scalar" tabindex="-1" title="Dot product (a number)" aria-label="Dot product">·</button>`
@@ -2137,12 +2758,16 @@
               : `<div class="eq">` +
                 (isDot
                   ? ""
-                  : `<input class="name" spellcheck="false" maxlength="40" placeholder="name" title="Optional: give this result a name so other rows can use it" aria-label="Result name"><span class="op">=</span>`) +
+                  : isSph
+                    ? `<span class="slab" title="A sphere centred at the tail of this radius vector">Sphere</span>`
+                    : `<input class="name" spellcheck="false" maxlength="40" placeholder="name" title="Optional: give this result a name so other rows can use it" aria-label="Result name"><span class="op">=</span>`) +
                 `<input class="expr" spellcheck="false" placeholder="${info.ph}" title="${info.tip}" aria-label="${info.tip}"></div>
            <div class="meta"><span class="res"></span><span class="mag"></span>` +
                 (isDot
                   ? ""
-                  : `<label class="tl">tail <input class="tail" spellcheck="false" aria-label="Result anchor position"></label><button class="unpin" title="Go back to starting at the first vector's tail" aria-label="Reset result tail anchor">↺ follow tail</button>${sty}`) +
+                  : isSph
+                    ? sty
+                    : `<label class="tl">tail <input class="tail" spellcheck="false" aria-label="Result anchor position"></label><button class="unpin" title="Go back to starting at the first vector's tail" aria-label="Reset result tail anchor">↺ follow tail</button>${sty}`) +
                 `</div>`) +
             `</div>
        <div class="act">${isDot ? "" : `<button class="dup" title="Duplicate (Ctrl+D)" aria-label="Duplicate item">⧉</button>`}<button class="del" title="Delete" aria-label="Delete item">×</button></div>`;
@@ -2184,7 +2809,7 @@
             };
           }
           const nameClash = (n, id) => items.some((v) => v.id !== id && v.name === n);
-          if (!isVec && !isDot) {
+          if (!isVec && !isDot && !isSph) {
             const nameI = row.querySelector(".name");
             nameI.addEventListener("input", () => {
               const t = get(),
@@ -2314,8 +2939,11 @@
         }
       }
 
+      // a box being typed in is left alone, except the first time its row is filled in (see syncRows)
+      let forceSet = false;
+      const syncedRows = new Set();
       function setVal(inp, v) {
-        if (document.activeElement !== inp && inp.value !== v) inp.value = v;
+        if ((forceSet || document.activeElement !== inp) && inp.value !== v) inp.value = v;
       }
       function setText(el, t, err) {
         if (el.textContent !== t) el.textContent = t;
@@ -2323,9 +2951,29 @@
       }
 
       function syncRows() {
+        // read first, write after: find the rows in (or near) view, plus the selected and the focused one
+        const listW = listEl.clientWidth, // if the writes below change this (a scrollbar appears), run once more
+          visible = new Set(),
+          mainW = new Map(),
+          top = listEl.scrollTop - 300,
+          bottom = listEl.scrollTop + listEl.clientHeight + 300,
+          focused = document.activeElement;
+        for (const it of items) {
+          const r = rowEls.get(it.id);
+          if (!r) continue;
+          const y = r.offsetTop;
+          if ((y + r.offsetHeight >= top && y <= bottom) || it.id === selId || r.contains(focused)) {
+            visible.add(it.id);
+            mainW.set(it.id, r.querySelector(".main").clientWidth);
+          }
+        }
         items.forEach((it, idx) => {
+          forceSet = false;
+          if (!visible.has(it.id)) return;
+          forceSet = !syncedRows.has(it.id); // a row filled in for the first time fills even a focused box
+          syncedRows.add(it.id);
           const row = rowEls.get(it.id);
-          if (!row) return;
+          const mw = mainW.get(it.id);
           row.classList.toggle("sel", it.id === selId);
           row.querySelector(".n").textContent = idx + 1;
           if (it.kind !== "dot") {
@@ -2340,7 +2988,27 @@
               ls.innerHTML = LINE_SVG[k];
             }
             row.querySelector(".lblt").classList.toggle("off", it.showLabel === false);
-            fitName(row.querySelector(".name"));
+            fitName(row.querySelector(".name"), 62, mw);
+          }
+          if (it.kind === "param") {
+            setVal(row.querySelector(".pn"), it.lname);
+            setVal(row.querySelector(".pv"), it.pname);
+            fitName(row.querySelector(".pn"), 26, mw);
+            fitName(row.querySelector(".pv"), 22, mw);
+            setText(row.querySelector(".pvl"), it.pname);
+            setText(row.querySelector(".pvt"), it.pname);
+            setVal(row.querySelector(".pq"), it.qExpr);
+            setVal(row.querySelector(".pd"), it.dExpr);
+            setVal(row.querySelector(".tnum"), fmt(it.t));
+            setVal(row.querySelector(".trng"), fmt(Math.max(-10, Math.min(10, it.t))));
+            const r = evalParam(it),
+              err = it.perr || r.err;
+            setText(
+              row.querySelector(".res"),
+              err ? err : it.lname + "(" + it.pname + " = " + fmt(it.t) + ") = " + fmtVec(r.P),
+              !!err,
+            );
+            return;
           }
           if (it.kind === "vec") {
             setVal(row.querySelector(".name"), it.name);
@@ -2358,9 +3026,20 @@
             return;
           }
           setVal(row.querySelector(".expr"), it.expr);
-          if (it.kind !== "dot") setVal(row.querySelector(".name"), it.name || "");
+          if (it.kind !== "dot" && it.kind !== "sphere") setVal(row.querySelector(".name"), it.name || "");
           const res = row.querySelector(".res"),
             mag = row.querySelector(".mag");
+          if (it.kind === "sphere") {
+            const r = evalSphere(it);
+            if (r.err) {
+              setText(res, r.err, true);
+              setText(mag, "");
+            } else {
+              setText(res, "center " + fmtVec(r.center));
+              setText(mag, "r = |" + r.label + "| = " + fmt(r.R));
+            }
+            return;
+          }
           if (it.kind === "dot") {
             const r = evalDot(it.expr);
             if (r.err) {
@@ -2383,24 +3062,66 @@
           }
           row.querySelector(".unpin").classList.toggle("on", !!it.anchor);
         });
+        forceSet = false;
+        if (listEl.clientWidth !== listW) invalidate(); // the rows' own changes moved the layout: refresh once more
       }
 
       /* ============================================================ main ====== */
       function resize() {
         const r = cvs.parentElement.getBoundingClientRect();
-        DPR = window.devicePixelRatio || 1;
+        DPR = Math.min(window.devicePixelRatio || 1, 2); // 3x and 4x screens look the same at 2x
         W = r.width;
         H = r.height;
         cvs.width = Math.round(W * DPR);
         cvs.height = Math.round(H * DPR);
       }
-      new ResizeObserver(resize).observe(cvs.parentElement);
+      new ResizeObserver(() => {
+        resize();
+        invalidate();
+      }).observe(cvs.parentElement);
+      window.addEventListener("resize", () => {
+        resize();
+        invalidate();
+      });
+
+      /* Draw on demand: a frame is scheduled only when something may have changed (any input event, a resize,
+         a scroll of the list) or while the camera is still easing. When nothing happens nothing runs. */
+      const SOFT_CAP = 300; // above this many rows the hint warns that the page may slow down
+      let rafId = 0,
+        manyShown = false;
+      function invalidate() {
+        if (!rafId) rafId = requestAnimationFrame(frame);
+      }
+      for (const ev of [
+        "pointerdown",
+        "pointermove",
+        "pointerup",
+        "pointercancel",
+        "wheel",
+        "keydown",
+        "keyup",
+        "input",
+        "change",
+        "click",
+        "focusin",
+        "focusout",
+        "scroll",
+      ])
+        window.addEventListener(ev, invalidate, { capture: true, passive: true });
 
       function frame() {
-        updateCamera();
-        draw();
-        syncRows();
-        requestAnimationFrame(frame);
+        rafId = 0;
+        const moving = updateCamera();
+        withEvalCache(() => {
+          draw();
+          syncRows();
+        });
+        const many = items.length > SOFT_CAP;
+        if (many !== manyShown) {
+          manyShown = many;
+          updateHint();
+        }
+        if (moving) invalidate();
       }
 
       (function init() {
@@ -2410,7 +3131,7 @@
         rebuildList();
         updateHint();
         resize();
-        frame();
+        invalidate();
       })();
     </script>
   </body>
